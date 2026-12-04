@@ -1148,12 +1148,15 @@ public class MainActivity extends Activity {
         // برنامه پایه برای هر سه نوبت یکسان است؛ تنظیم CUSTOM نیز بین نوبت‌ها مشترک است.
         if (selectedDay == 7) return;
 
+        // پیشرفت ثابت و تدریجی ۱۲ هفته‌ای؛ سقف انقباض ۱۰ ثانیه است.
+        // هفته ۱: ۴ تکرار، ۳ ثانیه انقباض، ۵ ثانیه رهاسازی.
+        // هر هفته یک تکرار و یک ثانیه به انقباض اضافه می‌شود تا به سقف برسد.
         int repetitions = customEnabled
-                ? customRepetitions : 4 + (selectedWeek - 1);
+                ? customRepetitions : Math.min(10, 4 + (selectedWeek - 1));
         int hold = customEnabled
-                ? customHoldSeconds : 6 + (selectedWeek - 1);
+                ? customHoldSeconds : Math.min(10, 3 + (selectedWeek - 1));
         int relax = customEnabled
-                ? customRelaxSeconds : 6 + (selectedWeek - 1);
+                ? customRelaxSeconds : hold + 2;
 
         stages.add(new TrainingStage("آماده‌سازی و تنفس",
                 "در وضعیت راحت قرار بگیرید و آرام نفس بکشید.", 45, false));
