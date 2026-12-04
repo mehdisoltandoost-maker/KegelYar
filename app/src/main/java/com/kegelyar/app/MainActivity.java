@@ -7,6 +7,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.TimePickerDialog;
+import android.media.AudioAttributes;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Vibrator;
@@ -70,6 +71,13 @@ public class MainActivity extends Activity {
     private boolean running = false;
     private boolean sessionFinished = false;
     private boolean phaseIsContraction = true;
+    private boolean phaseIsGap = false;
+    private boolean customEnabled = false;
+    private int customRepetitions = 4;
+    private int customHoldSeconds = 6;
+    private int customRelaxSeconds = 6;
+    private boolean reminderSoundEnabled = true;
+    private boolean reminderVibrationEnabled = true;
 
     private String gender = "";
     private int courseNumber = 1;
@@ -141,6 +149,7 @@ public class MainActivity extends Activity {
         int repetitions;
         int contractionSeconds;
         int releaseSeconds;
+        int gapSeconds;
         boolean contractionArt;
 
         TrainingStage(String title, String description, int duration,
@@ -152,6 +161,7 @@ public class MainActivity extends Activity {
             this.repetitions = 1;
             this.contractionSeconds = duration;
             this.releaseSeconds = 0;
+            this.gapSeconds = 0;
             this.contractionArt = contractionArt;
         }
 
@@ -164,6 +174,7 @@ public class MainActivity extends Activity {
             this.repetitions = repetitions;
             this.contractionSeconds = contractionSeconds;
             this.releaseSeconds = releaseSeconds;
+            this.gapSeconds = 2;
             this.contractionArt = true;
         }
     }
@@ -182,6 +193,7 @@ public class MainActivity extends Activity {
                     if (phaseIsContraction) {
                         // پایان انقباض؛ ورود خودکار به رهاسازی
                         phaseIsContraction = false;
+                        phaseIsGap = false;
                         secondsLeft = stage.releaseSeconds;
                         stageDuration = stage.releaseSeconds;
                         speakCue(false);
@@ -190,20 +202,27 @@ public class MainActivity extends Activity {
                         updateTimer();
                         handler.postDelayed(this, 1000);
                         return;
-                    } else {
-                        // پایان رهاسازی؛ تکرار بعدی بدون اجازه مجدد
-                        if (repetition < stage.repetitions) {
-                            repetition++;
-                            phaseIsContraction = true;
-                            secondsLeft = stage.contractionSeconds;
-                            stageDuration = stage.contractionSeconds;
-                            speakCue(true);
-                            vibrate(1);
-                            updateStageText();
-                            updateTimer();
-                            handler.postDelayed(this, 1000);
-                            return;
-                        }
+                    } else if (!phaseIsGap && repetition < stage.repetitions) {
+                        // پس از رهاسازی، دو ثانیه فاصله و سپس تکرار بعدی
+                        phaseIsGap = true;
+                        secondsLeft = stage.gapSeconds;
+                        stageDuration = stage.gapSeconds;
+                        updateStageText();
+                        updateTimer();
+                        handler.postDelayed(this, 1000);
+                        return;
+                    } else if (phaseIsGap) {
+                        repetition++;
+                        phaseIsContraction = true;
+                        phaseIsGap = false;
+                        secondsLeft = stage.contractionSeconds;
+                        stageDuration = stage.contractionSeconds;
+                        speakCue(true);
+                        vibrate(1);
+                        updateStageText();
+                        updateTimer();
+                        handler.postDelayed(this, 1000);
+                        return;
                     }
                 }
 
@@ -278,6 +297,12 @@ public class MainActivity extends Activity {
         morningEnabled = prefs.getBoolean("session_morning", true);
         noonEnabled = prefs.getBoolean("session_noon", false);
         nightEnabled = prefs.getBoolean("session_night", false);
+        customEnabled = prefs.getBoolean("custom_enabled", false);
+        customRepetitions = Math.max(1, Math.min(30, prefs.getInt("custom_repetitions", 4)));
+        customHoldSeconds = Math.max(1, Math.min(60, prefs.getInt("custom_hold_seconds", 6)));
+        customRelaxSeconds = Math.max(1, Math.min(60, prefs.getInt("custom_relax_seconds", 6)));
+        reminderSoundEnabled = prefs.getBoolean("reminder_sound", true);
+        reminderVibrationEnabled = prefs.getBoolean("reminder_vibration", true);
         courseNumber = Math.max(1, prefs.getInt("course_number", 1));
         assessmentDone = prefs.getBoolean("assessment_done", false);
     }
@@ -316,13 +341,37 @@ public class MainActivity extends Activity {
         return courseNumber <= 1 ? "" : "course_" + courseNumber + "_";
     }
 
+    private static String reminderChannelId(boolean sound, boolean vibration) {
+        return "kegelyar_reminders_v2_" + (sound ? "s1" : "s0") + (vibration ? "v1" : "v0");
+    }
+
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel channel = new NotificationChannel("kegelyar_reminders",
-                    "یادآوری تمرین کگل‌یار", NotificationManager.IMPORTANCE_DEFAULT);
-            channel.setDescription("یادآوری نوبت‌های تمرین صبح، ظهر و شب");
             NotificationManager manager = getSystemService(NotificationManager.class);
-            if (manager != null) manager.createNotificationChannel(channel);
+            if (manager == null) return;
+            for (int sound = 0; sound <= 1; sound++) {
+                for (int vibration = 0; vibration <= 1; vibration++) {
+                    boolean withSound = sound == 1;
+                    boolean withVibration = vibration == 1;
+                    String id = reminderChannelId(withSound, withVibration);
+                    NotificationChannel channel = new NotificationChannel(
+                            id, "یادآوری شخصی", NotificationManager.IMPORTANCE_HIGH);
+                    channel.setDescription("یادآوری خصوصی و زمان‌بندی‌شده");
+                    channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+                    if (withSound) {
+                        channel.setSound(android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI,
+                                new AudioAttributes.Builder()
+                                        .setUsage(AudioAttributes.USAGE_ALARM)
+                                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                        .build());
+                    } else {
+                        channel.setSound(null, null);
+                    }
+                    channel.enableVibration(withVibration);
+                    if (withVibration) channel.setVibrationPattern(new long[]{0, 250, 150, 250});
+                    manager.createNotificationChannel(channel);
+                }
+            }
         }
     }
 
@@ -357,12 +406,28 @@ public class MainActivity extends Activity {
 
         AlarmManager alarm = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         if (alarm != null) {
-            if (Build.VERSION.SDK_INT >= 23) {
-                // آلارم روزانه به‌صورت تک‌مرحله‌ای تنظیم می‌شود؛ Receiver پس از اجرا، فردا را ثبت می‌کند.
-                alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,
-                        when.getTimeInMillis(), pi);
-            } else {
-                alarm.set(AlarmManager.RTC_WAKEUP, when.getTimeInMillis(), pi);
+            try {
+                // آلارم ساعت‌دار برای اجرای مطمئن‌تر با صفحه خاموش؛ در صورت نداشتن مجوز،
+                // از آلارم مجازِ زمان‌بندی‌شده در حالت کم‌مصرف استفاده می‌شود.
+                boolean exactAllowed = Build.VERSION.SDK_INT < 31 || alarm.canScheduleExactAlarms();
+                if (exactAllowed) {
+                    Intent show = new Intent(context, MainActivity.class);
+                    PendingIntent showIntent = PendingIntent.getActivity(context, id + 500,
+                            show, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                    AlarmManager.AlarmClockInfo info =
+                            new AlarmManager.AlarmClockInfo(when.getTimeInMillis(), showIntent);
+                    alarm.setAlarmClock(info, pi);
+                } else if (Build.VERSION.SDK_INT >= 23) {
+                    alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when.getTimeInMillis(), pi);
+                } else {
+                    alarm.set(AlarmManager.RTC_WAKEUP, when.getTimeInMillis(), pi);
+                }
+            } catch (SecurityException ignored) {
+                if (Build.VERSION.SDK_INT >= 23) {
+                    alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when.getTimeInMillis(), pi);
+                } else {
+                    alarm.set(AlarmManager.RTC_WAKEUP, when.getTimeInMillis(), pi);
+                }
             }
         }
     }
@@ -415,13 +480,21 @@ public class MainActivity extends Activity {
             open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             PendingIntent content = PendingIntent.getActivity(context, reminderId(g, session), open,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            boolean reminderSound = pref.getBoolean("reminder_sound", true);
+            boolean reminderVibration = pref.getBoolean("reminder_vibration", true);
+            String channelId = reminderChannelId(reminderSound, reminderVibration);
             Notification.Builder builder = Build.VERSION.SDK_INT >= 26
-                    ? new Notification.Builder(context, "kegelyar_reminders")
+                    ? new Notification.Builder(context, channelId)
                     : new Notification.Builder(context);
             Notification notification = builder.setSmallIcon(android.R.drawable.ic_dialog_info)
-                    .setContentTitle("کگل‌یار · " + title)
-                    .setContentText("اگر زمان مناسبی است، تمرین امروزتان را شروع کنید.")
-                    .setContentIntent(content).setAutoCancel(true).build();
+                    .setContentTitle("یادآوری شخصی")
+                    .setContentText("زمان یادآوری تنظیم‌شده شما فرا رسیده است.")
+                    .setVisibility(Notification.VISIBILITY_PRIVATE)
+                    .setContentIntent(content).setAutoCancel(true)
+                    .setDefaults(Build.VERSION.SDK_INT < 26
+                            ? ((reminderSound ? Notification.DEFAULT_SOUND : 0)
+                            | (reminderVibration ? Notification.DEFAULT_VIBRATE : 0)) : 0)
+                    .build();
             NotificationManager manager = (NotificationManager)
                     context.getSystemService(Context.NOTIFICATION_SERVICE);
             if (manager != null) manager.notify(reminderId(g, session), notification);
@@ -465,6 +538,12 @@ public class MainActivity extends Activity {
                     // آماده بودن موتور گفتار را مستقل از نصب صدای فارسی بررسی می‌کنیم؛
                     // حتی اگر صدای فارسی نصب نباشد، فرمان‌های انگلیسی HOLD و RELAX باید پخش شوند.
                     ttsReady = true;
+                    if (Build.VERSION.SDK_INT >= 21) {
+                        tts.setAudioAttributes(new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build());
+                    }
                     tts.setSpeechRate(0.85f);
                     int faResult = tts.setLanguage(Locale.forLanguageTag("fa-IR"));
                     if (faResult < TextToSpeech.LANG_AVAILABLE) {
@@ -763,8 +842,13 @@ public class MainActivity extends Activity {
     }
 
     private boolean isDayDone(int week, int day) {
-        // روز هفتم در تمام هفته‌ها روز استراحت است و تمرین ندارد.
-        if (day == 7) return true;
+        // روز هفتم تمرین ندارد؛ پس از تکمیل هر شش روز تمرین، استراحت هم ثبت می‌شود.
+        if (day == 7) {
+            for (int d = 1; d <= 6; d++) {
+                if (!isDayDone(week, d)) return false;
+            }
+            return true;
+        }
         if (prefs.getBoolean(dayKey(week, day), false)) return true;
         int required = getRequiredSessionMask(week, day);
         if (required == 0) return false;
@@ -875,6 +959,7 @@ public class MainActivity extends Activity {
         addHomeTile(tiles, "ورزش‌های مکمل", () -> showExercises(), Color.rgb(235, 244, 242));
         addHomeTile(tiles, "آموزش و ایمنی", () -> showGuide(), Color.rgb(240, 246, 244));
         addHomeTile(tiles, "تنظیمات و یادآوری", () -> showSettings(), Color.rgb(225, 239, 237));
+        addHomeTile(tiles, "CUSTOM · تنظیم تمرین", () -> showCustomSettings(), Color.rgb(232, 243, 241));
         addHomeTile(tiles, "پشتیبان سوابق", () -> shareBackup(), Color.rgb(232, 243, 241));
         addHomeTile(tiles, "تغییر گروه تمرینی", () -> showGender(), Color.rgb(235, 244, 242));
         if (getTotalCompleted() >= 84) {
@@ -974,8 +1059,8 @@ public class MainActivity extends Activity {
         setup("برنامه ۱۲ هفته‌ای");
 
         LinearLayout intro = makeCard();
-        addText(intro, "هر هفته ۷ جلسه دارد", 18, WHITE);
-        addText(intro, "هفته بعد پس از تکمیل تمام ۷ روز باز می‌شود.", 14, MUTED);
+        addText(intro, "هر هفته ۶ روز تمرین و روز هفتم استراحت است.", 18, WHITE);
+        addText(intro, "هفته بعد پس از تکمیل ۶ روز تمرین باز می‌شود؛ روز استراحت خودکار ثبت می‌شود.", 14, MUTED);
 
         for (int i = 0; i < 12; i++) {
             final int week = i + 1;
@@ -983,7 +1068,7 @@ public class MainActivity extends Activity {
 
             addText(c, "هفته " + week + "  ✦  " + weekTitles[i], 17, WHITE);
             addText(c, weekDescriptions[i], 14, MUTED);
-            addText(c, getWeekCompleted(week) + " از ۷ روز تکمیل شده",
+            addText(c, getWeekCompleted(week) + " از ۷ روز (۶ تمرین + استراحت)",
                     15, GREEN);
 
             ProgressBar pb = new ProgressBar(this, null,
@@ -1015,7 +1100,7 @@ public class MainActivity extends Activity {
 
         LinearLayout intro = makeCard();
         addText(intro, weekTitles[selectedWeek - 1], 20, WHITE);
-        addText(intro, getWeekCompleted(selectedWeek) + " از ۷ جلسه تکمیل شده",
+        addText(intro, getWeekCompleted(selectedWeek) + " از ۷ روز (۶ تمرین + استراحت)",
                 15, GREEN);
 
         for (int d = 1; d <= 7; d++) {
@@ -1060,67 +1145,25 @@ public class MainActivity extends Activity {
     private void buildTrainingStages() {
         stages.clear();
 
-        // هر نوبت الگوی زمانی مستقل دارد؛ همه تکرارهای هر مرحله خودکارند.
-        int sessionOffset = "morning".equals(selectedSession) ? 0
-                : ("noon".equals(selectedSession) ? 1 : 2);
+        // برنامه پایه برای هر سه نوبت یکسان است؛ تنظیم CUSTOM نیز بین نوبت‌ها مشترک است.
+        if (selectedDay == 7) return;
 
-        if (selectedDay == 7) {
-            int recovery = 45 + sessionOffset * 10;
-            stages.add(new TrainingStage("تنفس آرام",
-                    "به‌آرامی نفس بکشید و عضلات را رها کنید.", recovery, false));
-            stages.add(new TrainingStage("رهاسازی عضلات",
-                    "بدون انقباض، عضلات را کاملاً آزاد نگه دارید.", recovery, false));
-            stages.add(new TrainingStage("آرام‌سازی پایانی",
-                    "چند نفس آرام بکشید و استراحت کنید.", recovery, false));
-            return;
-        }
-
-        int warmup;
-        int hold;
-        int rest;
-        int reps;
-        int quick;
-        int cooldown;
-
-        if (sessionOffset == 0) {
-            // صبح: شروع آرام، تمرکز بر کنترل و تکرارهای کوتاه‌تر
-            warmup = 45;
-            hold = Math.min(7, 3 + (selectedWeek - 1) / 2);
-            rest = hold + 3;
-            reps = selectedWeek < 4 ? 4 : 5;
-            quick = selectedWeek < 4 ? 3 : 4;
-            cooldown = 45;
-        } else if (sessionOffset == 1) {
-            // ظهر: جلسه میانی با تکرارهای بیشتر و استراحت متعادل
-            warmup = 30;
-            hold = Math.min(8, 4 + (selectedWeek - 1) / 2);
-            rest = hold + 2;
-            reps = selectedWeek < 4 ? 5 : 6;
-            quick = selectedWeek < 4 ? 4 : 5;
-            cooldown = 35;
-        } else {
-            // شب: تمرکز بر رهاسازی طولانی‌تر و شدت کمتر
-            warmup = 60;
-            hold = Math.min(6, 3 + (selectedWeek - 1) / 3);
-            rest = hold + 4;
-            reps = selectedWeek < 4 ? 3 : 4;
-            quick = 3;
-            cooldown = 60;
-        }
+        int repetitions = customEnabled
+                ? customRepetitions : 4 + (selectedWeek - 1);
+        int hold = customEnabled
+                ? customHoldSeconds : 6 + (selectedWeek - 1);
+        int relax = customEnabled
+                ? customRelaxSeconds : 6 + (selectedWeek - 1);
 
         stages.add(new TrainingStage("آماده‌سازی و تنفس",
-                "در وضعیت راحت قرار بگیرید و آرام نفس بکشید.", warmup, false));
+                "در وضعیت راحت قرار بگیرید و آرام نفس بکشید.", 45, false));
 
         stages.add(new TrainingStage("انقباض و رهاسازی کنترل‌شده",
-                "با راهنمای صوتی، انقباض ملایم و سپس رهاسازی کامل را تکرار کنید. نفس را حبس نکنید.",
-                reps, hold, rest));
-
-        stages.add(new TrainingStage("انقباض‌های کوتاه",
-                "انقباض‌های کوتاه و ملایم را با رهاسازی کامل بین آن‌ها انجام دهید.",
-                quick, 2, sessionOffset == 2 ? 5 : 4));
+                "با راهنمای صوتی، انقباض ملایم و سپس رهاسازی کامل را انجام دهید. نفس را حبس نکنید.",
+                repetitions, hold, relax));
 
         stages.add(new TrainingStage("آرام‌سازی پایانی",
-                "عضلات کف لگن را کاملاً آزاد کنید و آرام نفس بکشید.", cooldown, false));
+                "عضلات کف لگن را کاملاً آزاد کنید و آرام نفس بکشید.", 45, false));
     }
 
     private void showTraining() {
@@ -1144,134 +1187,56 @@ public class MainActivity extends Activity {
         TrainingStage stage = stages.get(currentStage);
         repetition = 1;
         phaseIsContraction = true;
+        phaseIsGap = false;
         secondsLeft = stage.mode == 1
                 ? stage.contractionSeconds : stage.duration;
         stageDuration = secondsLeft;
 
-        // صفحه تمرین: تایمر در مرکز واقعی صفحه و کنترل‌ها در پایین
+        // صفحه تمرین مینیمال: فقط دایره مرکزی و یک دکمه شروع/مکث.
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setGravity(Gravity.CENTER);
         root.setBackgroundColor(TRAINING_BG);
 
-        String sessionTitle = "morning".equals(selectedSession) ? "صبح"
-                : ("noon".equals(selectedSession) ? "ظهر" : "شب");
-        TextView header = makeText("✦   تمرین " + sessionTitle + " · روز " + selectedDay, 20, Color.rgb(48, 86, 78));
-        header.setTypeface(null, Typeface.BOLD);
-        header.setBackgroundColor(Color.rgb(225, 239, 237));
-        header.setPadding(dp(12), dp(15), dp(12), dp(15));
-        root.addView(header, new LinearLayout.LayoutParams(-1, -2));
-
-        LinearLayout info = new LinearLayout(this);
-        info.setOrientation(LinearLayout.VERTICAL);
-        info.setGravity(Gravity.CENTER);
-        info.setPadding(dp(12), dp(8), dp(12), dp(4));
-        TextView weekText = makeText("هفته " + selectedWeek + "  •  روز " + selectedDay
-                + "  •  نوبت " + sessionTitle, 14, MUTED);
-        info.addView(weekText);
-        TextView stageText = makeText("مرحله " + (currentStage + 1) + " از " + stages.size(),
-                16, WHITE);
-        info.addView(stageText);
-        ProgressBar stageBar = new ProgressBar(this, null,
-                android.R.attr.progressBarStyleHorizontal);
-        stageBar.setMax(stages.size());
-        stageBar.setProgress(currentStage);
-        info.addView(stageBar, new LinearLayout.LayoutParams(-1, dp(5)));
-        root.addView(info, new LinearLayout.LayoutParams(-1, -2));
-
-        // فضای انعطاف‌پذیر باعث می‌شود دایره در مرکز عمودی صفحه قرار بگیرد.
         LinearLayout center = new LinearLayout(this);
         center.setOrientation(LinearLayout.VERTICAL);
         center.setGravity(Gravity.CENTER);
         root.addView(center, new LinearLayout.LayoutParams(-1, 0, 1));
-
-        TextView stageName = makeText(stage.title, 18, WHITE);
-        stageName.setTypeface(null, Typeface.BOLD);
-        center.addView(stageName, new LinearLayout.LayoutParams(-1, -2));
 
         circleTimer = new CircleTimer();
         circleTimer.setValue(secondsLeft, stageDuration);
         LinearLayout.LayoutParams timerParams = new LinearLayout.LayoutParams(
                 dp(270), dp(270));
         timerParams.gravity = Gravity.CENTER;
-        timerParams.topMargin = dp(12);
-        timerParams.bottomMargin = dp(12);
         center.addView(circleTimer, timerParams);
-
-        instructionText = makeText(stage.description, 15, MUTED);
-        instructionText.setMaxLines(3);
-        center.addView(instructionText, new LinearLayout.LayoutParams(-1, -2));
-
-        LinearLayout controls = new LinearLayout(this);
-        controls.setOrientation(LinearLayout.HORIZONTAL);
-        controls.setGravity(Gravity.CENTER);
-        controls.setPadding(dp(14), dp(4), dp(14), dp(12));
-        root.addView(controls, new LinearLayout.LayoutParams(-1, -2));
 
         playPauseButton = new Button(this);
         playPauseButton.setText("▶");
-        playPauseButton.setTextSize(25);
+        playPauseButton.setTextSize(27);
         playPauseButton.setTextColor(TRAINING_ACCENT);
-        playPauseButton.setContentDescription("Play");
+        playPauseButton.setContentDescription("شروع");
         playPauseButton.setAllCaps(false);
         playPauseButton.setBackground(shape(Color.rgb(215, 235, 228), 18));
-        LinearLayout.LayoutParams controlLp = new LinearLayout.LayoutParams(0, dp(58), 1f);
-        controlLp.setMargins(dp(5), 0, dp(5), 0);
-        controls.addView(playPauseButton, controlLp);
-        playPauseButton.setOnClickListener(v -> startStage());
-
-        Button nextButton = new Button(this);
-        nextButton.setText("⏭");
-        nextButton.setTextSize(25);
-        nextButton.setTextColor(TRAINING_ACCENT);
-        nextButton.setContentDescription("Next stage");
-        nextButton.setAllCaps(false);
-        nextButton.setBackground(shape(Color.rgb(215, 235, 228), 18));
-        controls.addView(nextButton, new LinearLayout.LayoutParams(0, dp(58), 1f));
-        nextButton.setOnClickListener(v -> {
+        LinearLayout.LayoutParams controlLp = new LinearLayout.LayoutParams(dp(100), dp(64));
+        controlLp.gravity = Gravity.CENTER;
+        controlLp.bottomMargin = dp(22);
+        root.addView(playPauseButton, controlLp);
+        playPauseButton.setOnClickListener(v -> {
             if (running) pauseStage();
-            if (currentStage < stages.size() - 1) {
-                currentStage++;
-                prepareStage();
-                Toast.makeText(this, "برای شروع مرحله بعد Play را بزنید.", Toast.LENGTH_SHORT).show();
-            } else finishTraining();
+            else startStage();
         });
 
-        Button pauseButton = new Button(this);
-        pauseButton.setText("⏸");
-        pauseButton.setTextSize(25);
-        pauseButton.setTextColor(TRAINING_ACCENT);
-        pauseButton.setContentDescription("Pause");
-        pauseButton.setAllCaps(false);
-        pauseButton.setBackground(shape(Color.rgb(215, 235, 228), 18));
-        controls.addView(pauseButton, new LinearLayout.LayoutParams(0, dp(58), 1f));
-        pauseButton.setOnClickListener(v -> pauseStage());
-
         setContentView(root);
-        updateStageText();
         updateTimer();
-        if (stage.mode == 0 && stage.title.contains("آماده")) {
-            if (instructionText != null) instructionText.setText("آماده باشید؛ در وضعیت راحت دراز بکشید یا بنشینید و ریلکس کنید.");
-        }
+        updateStageText();
         speak(stage.title + ". " + stage.description);
     }
 
     private void updateStageText() {
         if (currentStage >= stages.size()) return;
-
         TrainingStage stage = stages.get(currentStage);
-
-        if (stage.mode == 1) {
-            if (phaseIsContraction) {
-                if (circleTimer != null) circleTimer.setContraction(true);
-                if (instructionText != null) instructionText.setText("HOLD  ·  " + repetition + " / " + stage.repetitions);
-            } else {
-                if (circleTimer != null) circleTimer.setContraction(false);
-                if (instructionText != null) instructionText.setText("RELAX");
-            }
-        } else {
-            if (circleTimer != null) circleTimer.setContraction(false);
-            if (instructionText != null) instructionText.setText(stage.description);
+        if (circleTimer != null) {
+            circleTimer.setContraction(stage.mode == 1 && phaseIsContraction && !phaseIsGap);
         }
     }
 
@@ -1286,7 +1251,10 @@ public class MainActivity extends Activity {
         if (sessionFinished || currentStage >= stages.size()) return;
 
         running = true;
-        if (playPauseButton != null) playPauseButton.setText("▶");
+        if (playPauseButton != null) {
+            playPauseButton.setText("⏸");
+            playPauseButton.setContentDescription("مکث");
+        }
         TrainingStage stage = stages.get(currentStage);
 
         if (stage.mode == 1) {
@@ -1319,7 +1287,10 @@ public class MainActivity extends Activity {
 
     private void pauseStage() {
         running = false;
-        if (playPauseButton != null) playPauseButton.setText("▶");
+        if (playPauseButton != null) {
+            playPauseButton.setText("▶");
+            playPauseButton.setContentDescription("شروع");
+        }
         handler.removeCallbacks(timerRunnable);
         if (tts != null) tts.stop();
         if (vibrator != null) vibrator.cancel();
@@ -1459,7 +1430,7 @@ public class MainActivity extends Activity {
 
         for (int w = 1; w <= 12; w++) {
             addText(c, "هفته " + w + ": " +
-                    getWeekCompleted(w) + " از ۷ روز", 14, MUTED);
+                    getWeekCompleted(w) + " از ۷ روز (۶ تمرین + استراحت)", 14, MUTED);
         }
 
         addButton("بازگشت به خانه", () -> showHome());
@@ -1556,6 +1527,58 @@ public class MainActivity extends Activity {
         b.setOnClickListener(v -> action.run());
     }
 
+    private void showCustomSettings() {
+        setup("تنظیم CUSTOM");
+        LinearLayout c = makeCard();
+        addText(c, "تنظیم مشترک برای صبح، ظهر و شب", 18, SETTINGS_ACCENT);
+        addText(c, "با فعال‌کردن CUSTOM، مقدارهای زیر جایگزین برنامه افزایشی ۱۲ هفته‌ای می‌شوند.",
+                13, MUTED);
+
+        Switch enabled = new Switch(this);
+        enabled.setText("فعال‌سازی تنظیم CUSTOM");
+        enabled.setTextColor(WHITE);
+        enabled.setChecked(customEnabled);
+        c.addView(enabled);
+
+        NumberPicker reps = new NumberPicker(this);
+        reps.setMinValue(1);
+        reps.setMaxValue(30);
+        reps.setValue(customRepetitions);
+        NumberPicker hold = new NumberPicker(this);
+        hold.setMinValue(1);
+        hold.setMaxValue(60);
+        hold.setValue(customHoldSeconds);
+        NumberPicker relax = new NumberPicker(this);
+        relax.setMinValue(1);
+        relax.setMaxValue(60);
+        relax.setValue(customRelaxSeconds);
+
+        addText(c, "REP · تعداد تکرار", 15, WHITE);
+        c.addView(reps);
+        addText(c, "HOLD · زمان انقباض (ثانیه)", 15, WHITE);
+        c.addView(hold);
+        addText(c, "RELAX · زمان رهاسازی (ثانیه)", 15, WHITE);
+        c.addView(relax);
+
+        addSettingsButton(c, "ذخیره تنظیمات CUSTOM", () -> {
+            customEnabled = enabled.isChecked();
+            customRepetitions = reps.getValue();
+            customHoldSeconds = hold.getValue();
+            customRelaxSeconds = relax.getValue();
+            prefs.edit()
+                    .putBoolean("custom_enabled", customEnabled)
+                    .putInt("custom_repetitions", customRepetitions)
+                    .putInt("custom_hold_seconds", customHoldSeconds)
+                    .putInt("custom_relax_seconds", customRelaxSeconds)
+                    .apply();
+            Toast.makeText(this, customEnabled
+                    ? "تنظیم CUSTOM برای هر سه نوبت فعال شد."
+                    : "برنامه افزایشی ۱۲ هفته‌ای فعال است.", Toast.LENGTH_LONG).show();
+            showHome();
+        });
+        addSettingsButton(c, "بازگشت", () -> showHome());
+    }
+
     private void showSettings() {
         setup("تنظیمات و یادآوری");
         LinearLayout c = makeCard();
@@ -1616,7 +1639,31 @@ public class MainActivity extends Activity {
 
         View sessionSeparator = new View(this);
         c.addView(sessionSeparator, new LinearLayout.LayoutParams(-1, dp(12)));
-        addText(c, "صدا و لرزش", 18, SETTINGS_ACCENT);
+        addText(c, "صدای اعلان و لرزش یادآوری", 18, SETTINGS_ACCENT);
+
+        Switch reminderSoundSwitch = new Switch(this);
+        reminderSoundSwitch.setText("صدای اعلان یادآوری");
+        reminderSoundSwitch.setTextColor(WHITE);
+        reminderSoundSwitch.setChecked(reminderSoundEnabled);
+        c.addView(reminderSoundSwitch);
+        reminderSoundSwitch.setOnCheckedChangeListener((button, checked) -> {
+            reminderSoundEnabled = checked;
+            prefs.edit().putBoolean("reminder_sound", checked).apply();
+            createNotificationChannel();
+        });
+
+        Switch reminderVibrationSwitch = new Switch(this);
+        reminderVibrationSwitch.setText("لرزش اعلان یادآوری");
+        reminderVibrationSwitch.setTextColor(WHITE);
+        reminderVibrationSwitch.setChecked(reminderVibrationEnabled);
+        c.addView(reminderVibrationSwitch);
+        reminderVibrationSwitch.setOnCheckedChangeListener((button, checked) -> {
+            reminderVibrationEnabled = checked;
+            prefs.edit().putBoolean("reminder_vibration", checked).apply();
+            createNotificationChannel();
+        });
+
+        addText(c, "صدای راهنمای تمرین و لرزش حین تمرین", 18, SETTINGS_ACCENT);
 
         Switch soundSwitch = new Switch(this);
         soundSwitch.setText("فعال بودن صدای راهنما");
