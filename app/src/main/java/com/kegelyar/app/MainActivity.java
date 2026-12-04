@@ -41,17 +41,17 @@ import java.util.Map;
 
 public class MainActivity extends Activity {
 
-    private final int BG = Color.rgb(245, 248, 246);
-    private final int TRAINING_BG = Color.rgb(245, 248, 246);
-    private final int TRAINING_ACCENT = Color.rgb(117, 170, 165);
-    private final int SETTINGS_ACCENT = Color.rgb(117, 170, 165);
-    private final int SETTINGS_SOFT = Color.rgb(232, 242, 240);
+    private final int BG = Color.rgb(246, 249, 253);
+    private final int TRAINING_BG = Color.rgb(239, 247, 255);
+    private final int TRAINING_ACCENT = Color.rgb(48, 119, 190);
+    private final int SETTINGS_ACCENT = Color.rgb(91, 137, 177);
+    private final int SETTINGS_SOFT = Color.rgb(232, 241, 250);
     private final int CARD = Color.rgb(255, 255, 255);
-    private final int PURPLE = Color.rgb(117, 170, 165);
-    private final int PINK = Color.rgb(117, 170, 165);
-    private final int WHITE = Color.rgb(65, 66, 60);
-    private final int MUTED = Color.rgb(125, 125, 115);
-    private final int GREEN = Color.rgb(104, 145, 119);
+    private final int PURPLE = Color.rgb(91, 137, 177);
+    private final int PINK = Color.rgb(91, 137, 177);
+    private final int WHITE = Color.rgb(48, 59, 72);
+    private final int MUTED = Color.rgb(119, 132, 147);
+    private final int GREEN = Color.rgb(75, 145, 112);
     private final int HEADER_GOLD = Color.rgb(255, 255, 255);
 
     private LinearLayout root, content;
@@ -706,7 +706,7 @@ public class MainActivity extends Activity {
     private GradientDrawable gradient(int radius) {
         GradientDrawable d = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{PURPLE, Color.rgb(86, 140, 135)});
+                new int[]{Color.rgb(75, 137, 198), Color.rgb(105, 163, 211)});
         d.setCornerRadius(dp(radius));
         return d;
     }
@@ -936,32 +936,26 @@ public class MainActivity extends Activity {
             selectedDay = getFirstIncompleteDay(selectedWeek);
         }
         setup("کگل‌یار");
-        LinearLayout hero = makeCard();
-        addText(hero, "سلام، خوش آمدید ✨", 23, WHITE);
-        addText(hero, "برنامه انتخابی: " + gender, 14, WHITE);
 
-        LinearLayout progress = makeCard();
-        addText(progress, "پیشرفت کلی شما", 17, WHITE);
-        addText(progress, "دوره " + courseNumber + "  ·  " + getTotalCompleted() + " از ۸۴ روز", 20, PINK);
-        ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(84);
-        bar.setProgress(getTotalCompleted());
-        progress.addView(bar, new LinearLayout.LayoutParams(-1, dp(10)));
+        TextView subtitle = makeText("برنامه تمرینی " + gender, 14, MUTED);
+        subtitle.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        content.addView(subtitle);
 
-        addText(content, "منوی اصلی", 18, WHITE);
         GridLayout tiles = new GridLayout(this);
         tiles.setColumnCount(2);
         tiles.setUseDefaultMargins(false);
         content.addView(tiles, new LinearLayout.LayoutParams(-1, -2));
-        addHomeTile(tiles, "تمرین امروز", () -> showTodaySessions(), Color.rgb(225, 239, 237));
-        addHomeTile(tiles, "برنامه ۱۲ هفته‌ای", () -> showWeeks(), Color.rgb(232, 243, 241));
-        addHomeTile(tiles, "پیشرفت من", () -> showProgress(), Color.rgb(225, 239, 237));
-        addHomeTile(tiles, "ورزش‌های مکمل", () -> showExercises(), Color.rgb(235, 244, 242));
-        addHomeTile(tiles, "آموزش و ایمنی", () -> showGuide(), Color.rgb(240, 246, 244));
-        addHomeTile(tiles, "تنظیمات و یادآوری", () -> showSettings(), Color.rgb(225, 239, 237));
-        addHomeTile(tiles, "CUSTOM · تنظیم تمرین", () -> showCustomSettings(), Color.rgb(232, 243, 241));
-        addHomeTile(tiles, "پشتیبان سوابق", () -> shareBackup(), Color.rgb(232, 243, 241));
-        addHomeTile(tiles, "تغییر گروه تمرینی", () -> showGender(), Color.rgb(235, 244, 242));
+
+        addHomeTile(tiles, "تمرین امروز", () -> showTodaySessions(), Color.rgb(224, 239, 253));
+        addHomeTile(tiles, "برنامه ۱۲ هفته‌ای", () -> showWeeks(), Color.rgb(232, 243, 253));
+        addHomeTile(tiles, "پیشرفت من", () -> showProgress(), Color.rgb(225, 238, 250));
+        addHomeTile(tiles, "ورزش‌های مکمل", () -> showExercises(), Color.rgb(236, 245, 253));
+        addHomeTile(tiles, "آموزش و ایمنی", () -> showGuide(), Color.rgb(229, 241, 252));
+        addHomeTile(tiles, "تنظیمات و یادآوری", () -> showSettings(), Color.rgb(224, 239, 253));
+        addHomeTile(tiles, "CUSTOM · تنظیم تمرین", () -> showCustomSettings(), Color.rgb(234, 243, 252));
+        addHomeTile(tiles, "پشتیبان سوابق", () -> shareBackup(), Color.rgb(232, 243, 253));
+        addHomeTile(tiles, "تغییر گروه تمرینی", () -> showGender(), Color.rgb(236, 245, 253));
+
         if (getTotalCompleted() >= 84) {
             addButton("شروع دوره جدید با حفظ سوابق", () -> startNewCourse());
         }
@@ -988,19 +982,33 @@ public class MainActivity extends Activity {
     }
 
     private void showTodaySessions() {
+        if (selectedDay == 7) {
+            showRestDay();
+            return;
+        }
         setup("تمرین امروز");
         LinearLayout c = makeCard();
-        if (selectedDay == 7) {
-            addText(c, "امروز روز استراحت هفتگی است.", 19, GREEN);
-            addText(c, "تمرینی برای امروز در نظر گرفته نشده؛ استراحت کنید.", 14, MUTED);
-        } else {
-            addText(c, "نوبت موردنظر را انتخاب کنید", 18, WHITE);
-            if (morningEnabled) addSessionLaunch(c, "☀ تمرین صبح", "morning");
-            if (noonEnabled) addSessionLaunch(c, "◉ تمرین ظهر", "noon");
-            if (nightEnabled) addSessionLaunch(c, "☾ تمرین شب", "night");
-            if (enabledSessionCount() == 0) addText(c, "ابتدا یک نوبت را در تنظیمات فعال کنید.", 14, MUTED);
-        }
+        addText(c, "نوبت موردنظر را انتخاب کنید", 18, WHITE);
+        if (morningEnabled) addSessionLaunch(c, "☀ تمرین صبح", "morning");
+        if (noonEnabled) addSessionLaunch(c, "◉ تمرین ظهر", "noon");
+        if (nightEnabled) addSessionLaunch(c, "☾ تمرین شب", "night");
+        if (enabledSessionCount() == 0)
+            addText(c, "ابتدا یک نوبت را در تنظیمات فعال کنید.", 14, MUTED);
         addButton("تنظیم نوبت‌ها", () -> showSettings());
+        addButton("بازگشت به خانه", () -> showHome());
+    }
+
+    private void showRestDay() {
+        running = false;
+        sessionFinished = false;
+        handler.removeCallbacks(timerRunnable);
+        setup("روز استراحت");
+        LinearLayout c = makeCard();
+        addText(c, "🌿 امروز روز استراحت شماست", 22, TRAINING_ACCENT);
+        addText(c, "شش روز تمرین این هفته را پشت سر گذاشته‌اید.", 16, WHITE);
+        addText(c, "امروز تمرین، انقباض یا تایمر ندارید. به عضلات فرصت بازیابی بدهید.", 15, MUTED);
+        addText(c, "استراحت بخشی از برنامه تمرینی است و پس از تکمیل شش روز، خودکار ثبت می‌شود.", 14, GREEN);
+        addButton("مشاهده روزهای هفته", () -> showDays());
         addButton("بازگشت به خانه", () -> showHome());
     }
 
@@ -1043,8 +1051,15 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "دوره کامل شده است؛ از خانه دوره جدید را شروع کنید.", Toast.LENGTH_LONG).show();
                 return;
             }
-            selectedWeek = getFirstAvailableWeek();
-            selectedDay = getFirstIncompleteDay(selectedWeek);
+            if (!isWeekUnlocked(selectedWeek) || selectedDay < 1 || selectedDay > 6
+                    || isDayDone(selectedWeek, selectedDay)) {
+                selectedWeek = getFirstAvailableWeek();
+                selectedDay = getFirstIncompleteDay(selectedWeek);
+            }
+            if (selectedDay == 7) {
+                showRestDay();
+                return;
+            }
             selectedSession = session;
             if (isSessionDone(selectedWeek, selectedDay, session)) {
                 Toast.makeText(this, "این نوبت قبلاً تکمیل شده است.", Toast.LENGTH_SHORT).show();
@@ -1114,6 +1129,7 @@ public class MainActivity extends Activity {
 
             if (day == 7) {
                 addText(c, "روز استراحت هفتگی؛ نیازی به تمرین نیست.", 13, GREEN);
+                addCardButton(c, "مشاهده صفحه استراحت", () -> showRestDay());
             } else if (!done && day == getFirstIncompleteDay(selectedWeek)) {
                 addText(c, "نوبت‌های قابل انتخاب:", 13, MUTED);
                 if (morningEnabled) addDaySessionButton(c, day, "☀ صبح", "morning");
@@ -1170,6 +1186,12 @@ public class MainActivity extends Activity {
     }
 
     private void showTraining() {
+        if (selectedDay == 7) {
+            running = false;
+            handler.removeCallbacks(timerRunnable);
+            showRestDay();
+            return;
+        }
         running = false;
         sessionFinished = false;
         handler.removeCallbacks(timerRunnable);
@@ -1372,13 +1394,13 @@ public class MainActivity extends Activity {
             float cy = getHeight() / 2f;
             float radius = Math.min(cx, cy) - dp(22);
             int activeColor = contraction
-                    ? Color.rgb(245, 65, 75)
-                    : Color.rgb(45, 165, 235);
+                    ? Color.rgb(39, 112, 190)
+                    : Color.rgb(105, 184, 231);
 
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(dp(15));
             p.setStrokeCap(Paint.Cap.ROUND);
-            p.setColor(Color.rgb(215, 231, 225));
+            p.setColor(Color.rgb(218, 231, 244));
             canvas.drawCircle(cx, cy, radius, p);
 
             p.setColor(activeColor);
